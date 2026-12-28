@@ -35,6 +35,7 @@ void upf_context_init(void)
 
     /* Initialize UPF context */
     memset(&self, 0, sizeof(upf_context_t));
+    self.ue_to_ue_hairpin = true;
 
     ogs_log_install_domain(&__upf_log_domain, "upf", ogs_core()->log.level);
 
@@ -178,6 +179,13 @@ int upf_context_parse_config(void)
                     /* handle config in pfcp library */
                 } else if (!strcmp(upf_key, "metrics")) {
                     /* handle config in metrics library */
+                } else if (!strcmp(upf_key, "ue_to_ue_hairpin")) {
+                    int enabled = ogs_yaml_iter_bool(&upf_iter);
+                    if (enabled == OGS_ERROR) {
+                        ogs_error("Invalid upf.ue_to_ue_hairpin");
+                        return OGS_ERROR;
+                    }
+                    self.ue_to_ue_hairpin = enabled;
                 } else
                     ogs_warn("unknown key `%s`", upf_key);
             }
@@ -186,6 +194,10 @@ int upf_context_parse_config(void)
 
     rv = upf_context_validation();
     if (rv != OGS_OK) return rv;
+
+    if (!self.ue_to_ue_hairpin)
+        ogs_info("UE-to-UE hairpin disabled: "
+                "UE-to-UE traffic is sent to the TUN/TAP device");
 
     return OGS_OK;
 }

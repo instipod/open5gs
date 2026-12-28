@@ -258,10 +258,68 @@ static void test_dev_netns(abts_case *tc, void *data)
     ogs_pfcp_subnet_remove(c);
 }
 
+typedef struct hairpin_case_s {
+    const char *yaml;
+    int result;
+    bool expected;
+} hairpin_case_t;
+
+static const hairpin_case_t hairpin_cases[] = {
+    { "upf: { gtpu: }", OGS_OK, true },
+    { "upf: { ue_to_ue_hairpin: true }", OGS_OK, true },
+    { "upf: { ue_to_ue_hairpin: false }", OGS_OK, false },
+    { "upf: { ue_to_ue_hairpin: [false] }", OGS_ERROR, true },
+};
+
+/* The hairpin is on by default, and an invalid value is an error. */
+static void test_ue_to_ue_hairpin_config(abts_case *tc, void *data)
+{
+    const hairpin_case_t *test = data;
+    yaml_parser_t parser;
+    yaml_document_t document;
+    void *saved_document = ogs_config()->document;
+    ogs_socknode_t node;
+    ogs_log_level_e config_level =
+        ogs_log_get_domain_level(__ogs_config_domain);
+    ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
+    int rv;
+
+    rv = yaml_parser_initialize(&parser);
+    ogs_assert(rv);
+    yaml_parser_set_input_string(&parser,
+            (const unsigned char *)test->yaml, strlen(test->yaml));
+    rv = yaml_parser_load(&parser, &document);
+    yaml_parser_delete(&parser);
+    ogs_assert(rv);
+
+    /* The configuration is only valid with a GTP-U server. */
+    memset(&node, 0, sizeof(node));
+    ogs_list_add(&ogs_gtp_self()->gtpu_list, &node);
+    ogs_config()->document = &document;
+
+    ABTS_TRUE(tc, upf_self()->ue_to_ue_hairpin);
+
+    if (test->result == OGS_ERROR) {
+        ogs_log_set_domain_level(__ogs_config_domain, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(__upf_log_domain, OGS_LOG_FATAL);
+    }
+    ABTS_INT_EQUAL(tc, test->result, upf_context_parse_config());
+    ogs_log_set_domain_level(__upf_log_domain, upf_level);
+    ogs_log_set_domain_level(__ogs_config_domain, config_level);
+
+    ABTS_INT_EQUAL(tc, test->expected, upf_self()->ue_to_ue_hairpin);
+
+    upf_self()->ue_to_ue_hairpin = true;
+    ogs_config()->document = saved_document;
+    ogs_list_remove(&ogs_gtp_self()->gtpu_list, &node);
+    yaml_document_delete(&document);
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
     ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
+    unsigned int i;
 
     ogs_runtime_context_init();
     ogs_config()->metrics.max_specs = 512;
@@ -283,6 +341,9 @@ abts_suite *test_upf_context(abts_suite *suite)
     abts_run_test(suite, test_find_by_ue_ip_short_packet, NULL);
     abts_run_test(suite, test_sess_add_cause, NULL);
     abts_run_test(suite, test_dev_netns, NULL);
+    for (i = 0; i < OGS_ARRAY_SIZE(hairpin_cases); i++)
+        abts_run_test(suite, test_ue_to_ue_hairpin_config,
+                (void *)&hairpin_cases[i]);
 
     upf_context_final();
     ogs_pfcp_context_final();

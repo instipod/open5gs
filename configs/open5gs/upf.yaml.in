@@ -109,3 +109,17 @@ upf:
 #      dnn: internet
 #      dev: ogstun
 #      netns: internet
+#
+################################################################################
+# UE-to-UE Traffic
+################################################################################
+#
+#  o Send traffic between UEs in the same subnet to the TUN interface,
+#    e.g. to capture it there. (Default: true, forwarded inside the UPF)
+#    - The kernel or an upstream router must route the traffic back to the
+#      TUN interface. Otherwise UEs cannot reach each other.
+#
+#  $ sudo sysctl -w net.ipv4.ip_forward=1
+#  $ sudo sysctl -w net.ipv6.conf.all.forwarding=1
+#
+#  ue_to_ue_hairpin: false

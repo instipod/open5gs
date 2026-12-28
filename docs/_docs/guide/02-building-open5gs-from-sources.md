@@ -619,8 +619,52 @@ In Docker, add the `SYS_ADMIN` capability and mount `/var/run/netns` into the co
 **Note:** The namespace must exist before the UPF is started. Otherwise the UPF exits with an error, and systemd may not restart it.
 {: .notice--warning}
 
-**Note:** UE subnets must not overlap, even in different namespaces. The UPF finds a session only by the UE IP address, so a packet sent to a TUN device can reach a UE whose session uses another namespace. Use firewall rules in each namespace if you need strict separation. Traffic between UEs in the same subnet is forwarded inside the UPF and does not enter the namespace.
+**Note:** UE subnets must not overlap, even in different namespaces. The UPF finds a session only by the UE IP address, so a packet sent to a TUN device can reach a UE whose session uses another namespace. Use firewall rules in each namespace if you need strict separation. Traffic between UEs in the same subnet is forwarded inside the UPF and does not enter the namespace, unless `ue_to_ue_hairpin` is `false` (see below).
 {: .notice--info}
+
+#### Sending UE-to-UE traffic to the TUN device (optional)
+---
+
+By default, the UPF forwards traffic between UEs in the same subnet by itself, so a capture on the TUN device does not see it. To send this traffic to the TUN device, for example for lawful intercept, add `ue_to_ue_hairpin` to `upf.yaml` and restart the UPF. It applies to all subnets.
+
+```yaml
+upf:
+  ue_to_ue_hairpin: false
+```
+
+The traffic must then be routed back to the TUN device, either by the kernel or by an upstream router. If you use `netns`, run the commands below in that namespace.
+
+**Note:** Without IP forwarding, or if a firewall rule blocks it, UEs cannot reach each other.
+{: .notice--warning}
+
+To route it back in the kernel, enable IP forwarding and allow forwarding from `ogstun` to `ogstun`. Turn off ICMP redirects, because the kernel may otherwise send them to the UEs. IPv6 has no such setting, so drop them with a firewall rule.
+
+```bash
+$ sudo sysctl -w net.ipv4.ip_forward=1
+$ sudo sysctl -w net.ipv6.conf.all.forwarding=1
+$ sudo sysctl -w net.ipv4.conf.all.send_redirects=0
+$ sudo sysctl -w net.ipv4.conf.ogstun.send_redirects=0
+$ sudo iptables -I FORWARD -i ogstun -o ogstun -j ACCEPT
+$ sudo ip6tables -I FORWARD -i ogstun -o ogstun -j ACCEPT
+$ sudo ip6tables -I OUTPUT -o ogstun -p icmpv6 --icmpv6-type redirect -j DROP
+```
+
+To route it back in an upstream router instead, send everything that arrives from `ogstun` to the router. In this example, the router is `192.0.2.1` on `eth1`. UE-to-UE traffic must not be translated by the NAT rule, and `rp_filter` must be loose because UE source addresses arrive on `eth1`.
+
+```bash
+$ sudo ip route add default via 192.0.2.1 dev eth1 table 100
+$ sudo ip rule add iif ogstun lookup 100
+$ sudo iptables -t nat -I POSTROUTING -s 10.45.0.0/16 -d 10.45.0.0/16 -j ACCEPT
+$ sudo sysctl -w net.ipv4.conf.eth1.rp_filter=2
+```
+
+The router needs a route to `10.45.0.0/16` through the UPF host, and should not send ICMP redirects. For IPv6, use the same routes and NAT exception with `ip -6` and `ip6tables`.
+
+**Note:** Each UE-to-UE packet appears twice on the TUN device: once from the sending UE, and once on its way to the receiving UE. The TTL is reduced by each router on the path.
+{: .notice--info}
+
+**Note:** With a TAP device, the UPF may not answer IPv6 neighbor solicitations correctly, and IPv6 traffic is then not routed back to the UEs. Use a TUN device for IPv6.
+{: .notice--warning}
 
 ## 5. Turn on your eNB/gNB and UE
 ---

@@ -58,6 +58,9 @@ typedef struct upf_context_s {
     /* IPv6 framed routes trie */
     struct upf_route_trie_node *ipv6_framed_routes;
 
+    /* Forward UE-to-UE traffic in the UPF, without using the TUN/TAP device */
+    bool ue_to_ue_hairpin;
+
     ogs_list_t sess_list;
 } upf_context_t;
 

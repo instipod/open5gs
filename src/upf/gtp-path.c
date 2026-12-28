@@ -849,8 +849,14 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
              * (sess->ipv4->subnet or sess->ipv6->subnet).
              * A cheap subnet check gates the session lookup so that
              * normal internet traffic does not touch the hash table.
+             *
+             * If upf.ue_to_ue_hairpin is false, the packet goes to the
+             * TUN/TAP device instead, e.g. to be captured there. The kernel
+             * or an upstream router must then route it back.
              */
-            if (ip_h->ip_v == 4 && subnet->family == AF_INET) {
+            if (!upf_self()->ue_to_ue_hairpin) {
+                /* Leave dst_sess NULL: always use the TUN/TAP device */
+            } else if (ip_h->ip_v == 4 && subnet->family == AF_INET) {
                 if (ogs_unlikely(
                         (ip_h->ip_dst.s_addr & subnet->sub.mask[0]) ==
                         subnet->sub.sub[0]))
