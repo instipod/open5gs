@@ -35,3 +35,16 @@ int ogs_tun_set_ip(char *ifname, ogs_ipsubnet_t *gw, ogs_ipsubnet_t *sub)
     ogs_assert_if_reached();
     return OGS_ERROR;
 }
+
+int ogs_tun_netns_enter(const char *netns, int *saved_fd)
+{
+    ogs_error("Network namespace is not supported on this platform [%s]",
+            netns);
+    return OGS_ERROR;
+}
+
+int ogs_tun_netns_leave(int saved_fd)
+{
+    ogs_error("Network namespace is not supported on this platform");
+    return OGS_ERROR;
+}

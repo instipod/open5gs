@@ -25,6 +25,7 @@
 #include <net/if.h>
 #include <net/route.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -33,6 +34,9 @@
 #ifndef IFNAMSIZ
 #define IFNAMSIZ 32
 #endif
+
+#define NETNS_RUN_DIR "/var/run/netns"
+#define NETNS_SELF "/proc/self/ns/net"
 
 ogs_socket_t ogs_tun_open(char *ifname, int len, int is_tap)
 {
@@ -74,4 +78,64 @@ cleanup:
 int ogs_tun_set_ip(char *ifname, ogs_ipsubnet_t *gw, ogs_ipsubnet_t *sub)
 {
     return OGS_OK;
+}
+
+int ogs_tun_netns_enter(const char *netns, int *saved_fd)
+{
+    char path[OGS_MAX_FILEPATH_LEN + sizeof(NETNS_RUN_DIR) + 1];
+    int self_fd, fd, err;
+
+    ogs_assert(netns);
+    ogs_assert(saved_fd);
+
+    if (strchr(netns, '/'))
+        ogs_snprintf(path, sizeof(path), "%s", netns);
+    else
+        ogs_snprintf(path, sizeof(path), "%s/%s", NETNS_RUN_DIR, netns);
+
+    /* /proc/self is the main thread, so call this from the main thread */
+    self_fd = open(NETNS_SELF, O_RDONLY | O_CLOEXEC);
+    if (self_fd < 0) {
+        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
+                "open() failed : netns[%s]", NETNS_SELF);
+        return OGS_ERROR;
+    }
+
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
+                "open() failed : netns[%s]", path);
+        close(self_fd);
+        return OGS_ERROR;
+    }
+
+    if (setns(fd, CLONE_NEWNET) < 0) {
+        err = ogs_errno;
+        ogs_log_message(OGS_LOG_ERROR, err,
+                "setns() failed : netns[%s]", path);
+        if (err == EPERM)
+            ogs_error("CAP_SYS_ADMIN is required to use `netns`");
+        close(fd);
+        close(self_fd);
+        return OGS_ERROR;
+    }
+
+    close(fd);
+    *saved_fd = self_fd;
+
+    return OGS_OK;
+}
+
+int ogs_tun_netns_leave(int saved_fd)
+{
+    int rv = OGS_OK;
+
+    if (setns(saved_fd, CLONE_NEWNET) < 0) {
+        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
+                "setns() failed : cannot restore the network namespace");
+        rv = OGS_ERROR;
+    }
+    close(saved_fd);
+
+    return rv;
 }

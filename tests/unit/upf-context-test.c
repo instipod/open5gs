@@ -227,6 +227,37 @@ static void test_sess_add_cause(abts_case *tc, void *data)
     ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
 }
 
+/* A device is identified by its name and its network namespace. */
+static void test_dev_netns(abts_case *tc, void *data)
+{
+    ogs_pfcp_subnet_t *a = NULL, *b = NULL, *c = NULL;
+    ogs_pfcp_dev_t *dev = ogs_pfcp_dev_find("ogstun", NULL);
+
+    ABTS_PTR_NOTNULL(tc, dev);
+    ABTS_STR_EQUAL(tc, "", dev->netns);
+
+    a = ogs_pfcp_subnet_add(
+            "10.46.0.0", "16", "10.46.0.1", "ims", "ogstun", "ims");
+    b = ogs_pfcp_subnet_add(
+            "2001:db8:babe::", "48", NULL, "ims", "ogstun", "ims");
+    c = ogs_pfcp_subnet_add(
+            "10.47.0.0", "16", "10.47.0.1", "iot", "ogstun", "iot");
+    ogs_assert(a && b && c);
+
+    ABTS_STR_EQUAL(tc, "ims", a->dev->netns);
+    ABTS_STR_EQUAL(tc, "iot", c->dev->netns);
+    ABTS_TRUE(tc, a->dev != dev);
+    ABTS_TRUE(tc, a->dev != c->dev);
+    ABTS_PTR_EQUAL(tc, a->dev, b->dev);
+    ABTS_PTR_EQUAL(tc, dev, ogs_pfcp_dev_find("ogstun", NULL));
+
+    ogs_pfcp_dev_remove(a->dev);
+    ogs_pfcp_dev_remove(c->dev);
+    ogs_pfcp_subnet_remove(a);
+    ogs_pfcp_subnet_remove(b);
+    ogs_pfcp_subnet_remove(c);
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -243,7 +274,7 @@ abts_suite *test_upf_context(abts_suite *suite)
     upf_context_init();
     ogs_log_set_domain_level(__upf_log_domain, upf_level);
     ogs_assert(ogs_pfcp_subnet_add(
-                "10.45.0.0", "16", "10.45.0.1", NULL, "ogstun"));
+                "10.45.0.0", "16", "10.45.0.1", NULL, "ogstun", NULL));
     ogs_assert(OGS_OK == ogs_pfcp_ue_pool_generate());
 
     suite = ADD_SUITE(suite)
@@ -251,6 +282,7 @@ abts_suite *test_upf_context(abts_suite *suite)
     abts_run_test(suite, test_ue_ip_takeover, NULL);
     abts_run_test(suite, test_find_by_ue_ip_short_packet, NULL);
     abts_run_test(suite, test_sess_add_cause, NULL);
+    abts_run_test(suite, test_dev_netns, NULL);
 
     upf_context_final();
     ogs_pfcp_context_final();

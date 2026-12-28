@@ -1093,6 +1093,50 @@ static void _get_dev_mac_addr(char *ifname, uint8_t *mac_addr)
 #endif
 }
 
+static int open_dev(ogs_pfcp_dev_t *dev)
+{
+    int saved_netns = -1;
+
+    ogs_assert(dev);
+
+    /*
+     * The device stays in the network namespace where it was opened.
+     * Only this thread moves, and only until the device is set up.
+     */
+    if (dev->netns[0] &&
+        ogs_tun_netns_enter(dev->netns, &saved_netns) != OGS_OK) {
+        ogs_error("Cannot enter netns[%s] for dev[%s]",
+                dev->netns, dev->ifname);
+        dev->fd = INVALID_SOCKET;
+        return OGS_ERROR;
+    }
+
+    dev->is_tap = strstr(dev->ifname, "tap");
+    dev->fd = ogs_tun_open(dev->ifname, OGS_MAX_IFNAME_LEN, dev->is_tap);
+    if (dev->fd != INVALID_SOCKET && dev->is_tap)
+        _get_dev_mac_addr(dev->ifname, dev->mac_addr);
+
+    if (dev->netns[0] && ogs_tun_netns_leave(saved_netns) != OGS_OK) {
+        ogs_error("Cannot leave netns[%s] for dev[%s]",
+                dev->netns, dev->ifname);
+        if (dev->fd != INVALID_SOCKET)
+            ogs_closesocket(dev->fd);
+        dev->fd = INVALID_SOCKET;
+        return OGS_ERROR;
+    }
+
+    if (dev->fd == INVALID_SOCKET) {
+        ogs_error("tun_open(dev:%s%s%s) failed", dev->ifname,
+                dev->netns[0] ? " netns:" : "", dev->netns);
+        return OGS_ERROR;
+    }
+
+    if (dev->netns[0])
+        ogs_info("Opened dev[%s] in netns[%s]", dev->ifname, dev->netns);
+
+    return OGS_OK;
+}
+
 int upf_gtp_open(void)
 {
     ogs_pfcp_dev_t *dev = NULL;
@@ -1130,15 +1174,10 @@ int upf_gtp_open(void)
 
     /* Open Tun interface */
     ogs_list_for_each(&ogs_pfcp_self()->dev_list, dev) {
-        dev->is_tap = strstr(dev->ifname, "tap");
-        dev->fd = ogs_tun_open(dev->ifname, OGS_MAX_IFNAME_LEN, dev->is_tap);
-        if (dev->fd == INVALID_SOCKET) {
-            ogs_error("tun_open(dev:%s) failed", dev->ifname);
-            return OGS_ERROR;
-        }
+        rc = open_dev(dev);
+        if (rc != OGS_OK) return rc;
 
         if (dev->is_tap) {
-            _get_dev_mac_addr(dev->ifname, dev->mac_addr);
             dev->poll = ogs_pollset_add(ogs_runtime()->pollset,
                     OGS_POLLIN, dev->fd, _gtpv1_tun_recv_eth_cb, NULL);
             ogs_assert(dev->poll);

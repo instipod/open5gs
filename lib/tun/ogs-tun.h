@@ -48,6 +48,16 @@ extern "C" {
 ogs_socket_t ogs_tun_open(char *ifname, int maxlen, int is_tap);
 int ogs_tun_set_ip(char *ifname, ogs_ipsubnet_t *gw,  ogs_ipsubnet_t *sub);
 
+/*
+ * Move the calling thread into another network namespace, so that a device
+ * opened before ogs_tun_netns_leave() belongs to that namespace. (Linux only)
+ *
+ * netns is a name in /var/run/netns, or a path if it contains '/'.
+ * If ogs_tun_netns_enter() fails, the namespace is unchanged.
+ */
+int ogs_tun_netns_enter(const char *netns, int *saved_fd);
+int ogs_tun_netns_leave(int saved_fd);
+
 ogs_pkbuf_t *ogs_tun_read(ogs_socket_t fd, ogs_pkbuf_pool_t *packet_pool);
 int ogs_tun_write(ogs_socket_t fd, ogs_pkbuf_t *pkbuf);
 

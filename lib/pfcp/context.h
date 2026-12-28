@@ -370,6 +370,7 @@ typedef struct ogs_pfcp_dev_s {
     ogs_lnode_t     lnode;
 
     char            ifname[OGS_MAX_IFNAME_LEN];
+    char            netns[OGS_MAX_FILEPATH_LEN]; /* Empty : Current netns */
     ogs_socket_t    fd;
 
     ogs_poll_t      *poll;
@@ -521,14 +522,15 @@ ogs_pfcp_ue_ip_t *ogs_pfcp_ue_ip_alloc(
         uint8_t *cause_value, int family, const char *dnn, uint8_t *addr);
 void ogs_pfcp_ue_ip_free(ogs_pfcp_ue_ip_t *ip);
 
-ogs_pfcp_dev_t *ogs_pfcp_dev_add(const char *ifname);
+ogs_pfcp_dev_t *ogs_pfcp_dev_add(const char *ifname, const char *netns);
 void ogs_pfcp_dev_remove(ogs_pfcp_dev_t *dev);
 void ogs_pfcp_dev_remove_all(void);
-ogs_pfcp_dev_t *ogs_pfcp_dev_find_by_ifname(const char *ifname);
+ogs_pfcp_dev_t *ogs_pfcp_dev_find(const char *ifname, const char *netns);
 
 ogs_pfcp_subnet_t *ogs_pfcp_subnet_add(
         const char *ipstr, const char *mask_or_numbits,
-        const char *gateway, const char *dnn, const char *ifname);
+        const char *gateway, const char *dnn,
+        const char *ifname, const char *netns);
 ogs_pfcp_subnet_t *ogs_pfcp_subnet_next(ogs_pfcp_subnet_t *subnet);
 void ogs_pfcp_subnet_remove(ogs_pfcp_subnet_t *subnet);
 void ogs_pfcp_subnet_remove_all(void);

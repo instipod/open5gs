@@ -86,3 +86,26 @@ upf:
 #    - subnet: 2001:db8:babe::/48
 #      dnn: ims
 #      dev: ogstun3
+#
+################################################################################
+# Network Namespace (Linux only)
+################################################################################
+#
+#  o Use a TUN interface in another network namespace, so that UE traffic
+#    uses the routing table of that namespace.
+#    - A name in /var/run/netns, or a path such as /proc/<pid>/ns/net
+#    - The namespace must exist before the UPF is started
+#    - The UPF needs CAP_SYS_ADMIN
+#    - The UE subnets must not overlap, even in different namespaces
+#
+#  $ sudo ip netns add internet
+#  $ sudo ip netns exec internet ip tuntap add name ogstun mode tun user open5gs
+#  $ sudo ip netns exec internet ip addr add 10.45.0.1/16 dev ogstun
+#  $ sudo ip netns exec internet ip link set ogstun up
+#
+#  session:
+#    - subnet: 10.45.0.0/16
+#      gateway: 10.45.0.1
+#      dnn: internet
+#      dev: ogstun
+#      netns: internet
