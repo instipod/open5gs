@@ -571,6 +571,57 @@ $ sudo ip6tables -I INPUT -s 2001:db8:cafe::/48 -j DROP
 $ sudo iptables -I FORWARD -s 10.45.0.0/16 -d x.x.x.x/y -j DROP
 ```
 
+#### Using a TUN device in another network namespace (optional, Linux only)
+---
+
+By default, UE traffic uses the routing table of the host on which the UPF is running. With `netns`, the UPF opens the TUN device in another network namespace, and UE traffic uses the routing table and firewall of that namespace. GTP-U, PFCP and metrics stay in the namespace of the UPF.
+
+Create the namespace and the TUN device. The TUN device should be owned by the account that runs the UPF (`open5gs` for the packaged service).
+
+```bash
+$ sudo ip netns add internet
+$ sudo ip netns exec internet ip tuntap add name ogstun mode tun user open5gs
+$ sudo ip netns exec internet ip addr add 10.45.0.1/16 dev ogstun
+$ sudo ip netns exec internet ip link set ogstun up
+```
+
+The namespace also needs its own WAN interface, default route, IP forwarding and NAT rule. In this example, `eth1` is moved into the namespace. Replace the interface and the addresses with yours.
+
+```bash
+$ sudo ip link set eth1 netns internet
+$ sudo ip netns exec internet ip addr add 192.0.2.2/24 dev eth1
+$ sudo ip netns exec internet ip link set eth1 up
+$ sudo ip netns exec internet ip route add default via 192.0.2.1
+$ sudo ip netns exec internet sysctl -w net.ipv4.ip_forward=1
+$ sudo ip netns exec internet iptables -t nat -A POSTROUTING -s 10.45.0.0/16 ! -o ogstun -j MASQUERADE
+```
+
+Add `netns` to the session in `upf.yaml`. The value is a name in `/var/run/netns`, or a path such as `/proc/<pid>/ns/net`.
+
+```yaml
+upf:
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      dev: ogstun
+      netns: internet
+```
+
+Entering a namespace requires `CAP_SYS_ADMIN`, which the packaged service does not have. Run `sudo systemctl edit open5gs-upfd` and add the following.
+
+```
+[Service]
+AmbientCapabilities=CAP_SYS_ADMIN
+```
+
+In Docker, add the `SYS_ADMIN` capability and mount `/var/run/netns` into the container.
+
+**Note:** The namespace must exist before the UPF is started. Otherwise the UPF exits with an error, and systemd may not restart it.
+{: .notice--warning}
+
+**Note:** UE subnets must not overlap, even in different namespaces. The UPF finds a session only by the UE IP address, so a packet sent to a TUN device can reach a UE whose session uses another namespace. Use firewall rules in each namespace if you need strict separation. Traffic between UEs in the same subnet is forwarded inside the UPF and does not enter the namespace.
+{: .notice--info}
+
 ## 5. Turn on your eNB/gNB and UE
 ---
 
