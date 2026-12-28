@@ -36,7 +36,7 @@
 #endif
 
 #define NETNS_RUN_DIR "/var/run/netns"
-#define NETNS_SELF "/proc/self/ns/net"
+#define NETNS_SELF "/proc/thread-self/ns/net"
 
 ogs_socket_t ogs_tun_open(char *ifname, int len, int is_tap)
 {
@@ -93,7 +93,6 @@ int ogs_tun_netns_enter(const char *netns, int *saved_fd)
     else
         ogs_snprintf(path, sizeof(path), "%s/%s", NETNS_RUN_DIR, netns);
 
-    /* /proc/self is the main thread, so call this from the main thread */
     self_fd = open(NETNS_SELF, O_RDONLY | O_CLOEXEC);
     if (self_fd < 0) {
         ogs_log_message(OGS_LOG_ERROR, ogs_errno,

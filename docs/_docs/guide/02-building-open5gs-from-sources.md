@@ -666,6 +666,73 @@ The router needs a route to `10.45.0.0/16` through the UPF host, and should not 
 **Note:** With a TAP device, the UPF may not answer IPv6 neighbor solicitations correctly, and IPv6 traffic is then not routed back to the UEs. Use a TUN device for IPv6.
 {: .notice--warning}
 
+#### Announcing UE addresses with BGP (optional)
+---
+
+By default, your router needs a static route for the UE subnet through the UPF host. With `bgp`, the UPF announces the addresses of its active sessions to your routers instead: the IPv4 address as a `/32`, the IPv6 prefix as a `/64`, and the framed routes of the UE. A route is withdrawn when the last session that uses it is removed, or when the UPF stops. This also allows several UPFs to serve the same UE subnet.
+
+```yaml
+upf:
+  bgp:
+    asn: 65001
+    router_id: 192.0.2.1
+    neighbor:
+      - address: 192.0.2.254
+        asn: 65000
+        next_hop:
+          - 192.0.2.1
+          - 2001:db8::1
+```
+
+A neighbor with the same ASN as the UPF is an iBGP neighbor. `next_hop` is optional, and takes one address per address family. By default, the next hop is the local address of the BGP session, and only the address family of the session is announced.
+
+| Neighbor setting | Default | Description |
+|---|---|---|
+| `port` | 179 | TCP port of the neighbor |
+| `local_address` | | Source address of the connection |
+| `ebgp_multihop` | 1 | TTL for an eBGP neighbor that is not directly connected |
+| `hold_time` | 90 | Seconds, or 0 to disable keepalives |
+| `passive` | `false` | Wait for the neighbor to connect. Requires `server` |
+| `netns` | | Network namespace of the BGP session |
+
+The UPF connects to its neighbors. To also accept connections from them, add `server`.
+
+```yaml
+upf:
+  bgp:
+    server:
+      - address: 192.0.2.1
+```
+
+Listening on port 179 requires `CAP_NET_BIND_SERVICE`. The packaged service has it. If you run the UPF in another way as a non-root user, add this capability yourself.
+
+If a UE subnet uses `netns`, its routes are only announced to neighbors with the same `netns`, and other routes are not announced to these neighbors. The `server` for such a neighbor needs the same `netns` as well.
+
+On the router, accept only the UE subnets and framed routes from the UPF, and allow prefixes as long as `/32` and `/64`. For example, with FRR:
+
+```
+router bgp 65000
+ neighbor 192.0.2.1 remote-as 65001
+ address-family ipv4 unicast
+  neighbor 192.0.2.1 prefix-list UE4 in
+ exit-address-family
+ address-family ipv6 unicast
+  neighbor 192.0.2.1 activate
+  neighbor 192.0.2.1 prefix-list UE6 in
+ exit-address-family
+!
+ip prefix-list UE4 permit 10.45.0.0/16 le 32
+ipv6 prefix-list UE6 permit 2001:db8:cafe::/48 le 64
+```
+
+The router does not need to announce anything, because the UPF ignores all routes that it receives. Traffic from the UEs still uses the routing table of the host, so keep its default route and IP forwarding, and remove the NAT rule for the UE subnet.
+
+**Note:** The routes stay announced if only the PFCP connection to the SMF is lost, because the UPF keeps the sessions and continues to forward their traffic.
+{: .notice--info}
+
+**Note:** TCP MD5 authentication, BFD and graceful restart are not supported. A framed default route (`0.0.0.0/0` or `::/0`) is not announced.
+{: .notice--warning}
+
 ## 5. Turn on your eNB/gNB and UE
 ---
 

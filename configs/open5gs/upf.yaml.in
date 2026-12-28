@@ -123,3 +123,54 @@ upf:
 #  $ sudo sysctl -w net.ipv6.conf.all.forwarding=1
 #
 #  ue_to_ue_hairpin: false
+#
+################################################################################
+# BGP
+################################################################################
+#
+#  o Announce the UE addresses (IPv4 /32, IPv6 /64) and the framed routes of
+#    the active sessions to BGP neighbors, so that they route UE traffic to
+#    this UPF. (Default: disabled)
+#    - Routes received from the neighbors are ignored
+#    - A neighbor with the same ASN is an iBGP neighbor
+#
+#  bgp:
+#    asn: 65001
+#    router_id: 192.0.2.1
+#    neighbor:
+#      - address: 192.0.2.254
+#        asn: 65000
+#
+#  o Announce IPv4 and IPv6 in one BGP session. By default, the next hop is
+#    the local address of the session, and only its address family is announced.
+#
+#    neighbor:
+#      - address: 192.0.2.254
+#        asn: 65000
+#        next_hop:
+#          - 192.0.2.1
+#          - 2001:db8::1
+#
+#  o Optional settings of a neighbor
+#
+#    neighbor:
+#      - address: 198.51.100.1
+#        asn: 65000
+#        port: 179
+#        local_address: 192.0.2.1
+#        ebgp_multihop: 2  # TTL. Default: 1 for eBGP
+#        hold_time: 90     # Seconds. 0 : No keepalive
+#        netns: internet   # Only for the subnets with the same `netns`
+#
+#  o Also accept connections from the neighbors. With `passive`, only the
+#    neighbor connects. Port 179 requires CAP_NET_BIND_SERVICE.
+#
+#  bgp:
+#    asn: 65001
+#    router_id: 192.0.2.1
+#    server:
+#      - address: 192.0.2.1
+#    neighbor:
+#      - address: 192.0.2.254
+#        asn: 65000
+#        passive: true

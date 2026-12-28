@@ -271,6 +271,9 @@ void upf_n4_handle_session_establishment_request(
 
     upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
 
+    /* Attract the downlink traffic of the UE */
+    upf_bgp_sess_update(sess);
+
     /* Send Buffered Packet to gNB/SGW */
     ogs_list_for_each(&sess->pfcp.pdr_list, pdr) {
         if (pdr->src_if == OGS_PFCP_INTERFACE_CORE) { /* Downlink */
@@ -303,6 +306,7 @@ cleanup:
     } else {
         /* Stop URR timers before freeing the rules they reference. */
         upf_sess_urr_acc_remove_all(sess);
+        upf_bgp_sess_withdraw(sess);
         ogs_pfcp_sess_clear(&sess->pfcp);
     }
 }

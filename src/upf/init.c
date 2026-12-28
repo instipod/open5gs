@@ -74,6 +74,9 @@ int upf_initialize(void)
     rv = upf_gtp_open();
     if (rv != OGS_OK) return rv;
 
+    rv = upf_bgp_open();
+    if (rv != OGS_OK) return rv;
+
     thread = ogs_thread_create(upf_main, NULL);
     if (!thread) return OGS_ERROR;
 
@@ -90,6 +93,7 @@ void upf_terminate(void)
 
     ogs_thread_destroy(thread);
 
+    upf_bgp_close();
     upf_pfcp_close();
     upf_gtp_close();
 

@@ -61,6 +61,8 @@ void upf_context_init(void)
     self.ipv6_hash = ogs_hash_make();
     ogs_assert(self.ipv6_hash);
 
+    upf_bgp_init();
+
     context_initialized = 1;
 }
 
@@ -78,6 +80,7 @@ void upf_context_final(void)
     ogs_assert(context_initialized == 1);
 
     upf_sess_remove_all();
+    upf_bgp_final();
 
     ogs_assert(self.upf_n4_seid_hash);
     ogs_hash_destroy(self.upf_n4_seid_hash);
@@ -179,6 +182,9 @@ int upf_context_parse_config(void)
                     /* handle config in pfcp library */
                 } else if (!strcmp(upf_key, "metrics")) {
                     /* handle config in metrics library */
+                } else if (!strcmp(upf_key, "bgp")) {
+                    rv = upf_bgp_parse_config(&upf_iter);
+                    if (rv != OGS_OK) return rv;
                 } else if (!strcmp(upf_key, "ue_to_ue_hairpin")) {
                     int enabled = ogs_yaml_iter_bool(&upf_iter);
                     if (enabled == OGS_ERROR) {
@@ -249,6 +255,7 @@ int upf_sess_remove(upf_sess_t *sess)
     ogs_assert(sess);
 
     upf_sess_urr_acc_remove_all(sess);
+    upf_bgp_sess_withdraw(sess);
 
     ogs_list_remove(&self.sess_list, sess);
     ogs_pfcp_sess_clear(&sess->pfcp);
@@ -763,6 +770,8 @@ uint8_t upf_sess_set_ue_ipv6_framed_routes(upf_sess_t *sess,
         if (!sess->ipv6_framed_routes || !sess->ipv6_framed_routes[i].family)
             break;
         free_framed_route_from_trie(&sess->ipv6_framed_routes[i]);
+        memset(&sess->ipv6_framed_routes[i], 0,
+               sizeof(sess->ipv6_framed_routes[i]));
     }
 
     for (i = 0, j = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {

@@ -9,6 +9,9 @@ Type=simple
 User=open5gs
 Group=open5gs
 
+# Accept BGP connections on port 179 (upf.bgp.server)
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
 Restart=always
 ExecStart=@bindir@/open5gs-upfd -c @sysconfdir@/open5gs/upf.yaml
 RestartSec=2

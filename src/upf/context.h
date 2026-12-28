@@ -35,6 +35,7 @@
 #include "timer.h"
 #include "upf-sm.h"
 #include "metrics.h"
+#include "bgp.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -122,6 +123,10 @@ typedef struct upf_sess_s {
 
     ogs_ipsubnet_t   *ipv4_framed_routes;
     ogs_ipsubnet_t   *ipv6_framed_routes;
+
+    /* Routes held by upf_bgp_sess_update() */
+    upf_bgp_route_t  **bgp_route;
+    int              num_of_bgp_route;
 
     char            *gx_sid;            /* Gx Session ID */
     ogs_pfcp_node_t *pfcp_node;
