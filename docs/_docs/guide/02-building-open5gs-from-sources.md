@@ -574,7 +574,7 @@ $ sudo iptables -I FORWARD -s 10.45.0.0/16 -d x.x.x.x/y -j DROP
 #### Using a TUN device in another network namespace (optional, Linux only)
 ---
 
-By default, UE traffic uses the routing table of the host on which the UPF is running. With `netns`, the UPF opens the TUN device in another network namespace, and UE traffic uses the routing table and firewall of that namespace. GTP-U, PFCP and metrics stay in the namespace of the UPF.
+By default, UE traffic uses the routing table of the host on which the UPF is running. With `netns`, the UPF opens the TUN device in another network namespace, and UE traffic uses the routing table and firewall of that namespace. GTP-U and PFCP stay in the namespace of the UPF unless you move them as well (see below). Metrics always stay there.
 
 Create the namespace and the TUN device. The TUN device should be owned by the account that runs the UPF (`open5gs` for the packaged service).
 
@@ -621,6 +621,43 @@ In Docker, add the `SYS_ADMIN` capability and mount `/var/run/netns` into the co
 
 **Note:** UE subnets must not overlap, even in different namespaces. The UPF finds a session only by the UE IP address, so a packet sent to a TUN device can reach a UE whose session uses another namespace. Use firewall rules in each namespace if you need strict separation. Traffic between UEs in the same subnet is forwarded inside the UPF and does not enter the namespace, unless `ue_to_ue_hairpin` is `false` (see below).
 {: .notice--info}
+
+#### Running PFCP and GTP-U in another network namespace (optional, Linux only)
+---
+
+`netns` can also be set for the PFCP and GTP-U servers of the UPF, for example to separate them from the management network of the host. It is independent of the `netns` of a session, so UE traffic, the core network and management can use three different namespaces.
+
+In this example, `eth2` is moved into the namespace `epc`. Replace the interface and the addresses with yours.
+
+```bash
+$ sudo ip netns add epc
+$ sudo ip link set eth2 netns epc
+$ sudo ip netns exec epc ip addr add 10.11.0.7/24 dev eth2
+$ sudo ip netns exec epc ip link set eth2 up
+$ sudo ip netns exec epc ip link set lo up
+```
+
+Add routes to the SMF and the gNBs in the namespace if they are in other subnets. Then set `netns` in `upf.yaml`.
+
+```yaml
+upf:
+  pfcp:
+    server:
+      - address: 10.11.0.7
+        netns: epc
+  gtpu:
+    server:
+      - address: 10.11.0.7
+        netns: epc
+```
+
+- `address` and `dev` are those of the namespace. The SMF must be able to reach the PFCP address, so a loopback address such as `127.0.0.7` does not work with an SMF outside of the namespace.
+- `pfcp.client` has no `netns`, because the UPF sends all PFCP messages from the socket of `pfcp.server`. All `pfcp.server` entries need the same `netns`.
+- Each `gtpu.server` entry can use a different `netns`, for example one for N3 and one for N9.
+- Host names are resolved in the namespace where the UPF was started, with its DNS servers. Use IP addresses if there must be no DNS traffic on the management network.
+- The metrics server stays in the namespace where the UPF was started. BGP has its own `netns` settings (see below).
+
+The UPF needs `CAP_SYS_ADMIN`, and the namespace must exist before the UPF is started, as described above.
 
 #### Sending UE-to-UE traffic to the TUN device (optional)
 ---

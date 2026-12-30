@@ -124,6 +124,27 @@ upf:
 #      dev: ogstun
 #      netns: internet
 #
+#  o Run PFCP and GTP-U in another network namespace, e.g. to separate them
+#    from the management network of the host.
+#    - `address` and `dev` are those of the namespace
+#    - The PFCP client uses the socket of `pfcp.server`, and therefore the
+#      same namespace. All `pfcp.server` entries need the same `netns`
+#    - Each `gtpu.server` entry can use a different `netns`
+#    - Host names are resolved in the namespace where the UPF was started
+#    - `metrics` stays in the namespace where the UPF was started
+#
+#  pfcp:
+#    server:
+#      - address: 10.11.0.7
+#        netns: epc
+#    client:
+#      smf:
+#        - address: 10.11.0.4
+#  gtpu:
+#    server:
+#      - dev: eth1
+#        netns: epc
+#
 ################################################################################
 # UE-to-UE Traffic
 ################################################################################

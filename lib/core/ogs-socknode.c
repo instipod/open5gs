@@ -56,6 +56,8 @@ void ogs_socknode_free(ogs_socknode_t *node)
     ogs_freeaddrinfo(node->addr);
     if (node->dev)
         ogs_free(node->dev);
+    if (node->netns)
+        ogs_free(node->netns);
     if (node->poll)
         ogs_pollset_remove(node->poll);
     if (node->sock) {
@@ -260,6 +262,20 @@ int ogs_socknode_fill_scope_id_in_local(ogs_sockaddr_t *sa_list)
 #endif
 }
 #endif
+
+void ogs_socknode_set_netns(ogs_socknode_t *node, const char *netns)
+{
+    ogs_assert(node);
+
+    if (node->netns)
+        ogs_free(node->netns);
+    node->netns = NULL;
+
+    if (netns) {
+        node->netns = ogs_strdup(netns);
+        ogs_assert(node->netns);
+    }
+}
 
 void ogs_socknode_set_cleanup(
         ogs_socknode_t *node, void (*cleanup)(ogs_sock_t *))

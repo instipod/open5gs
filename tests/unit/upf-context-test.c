@@ -258,6 +258,124 @@ static void test_dev_netns(abts_case *tc, void *data)
     ogs_pfcp_subnet_remove(c);
 }
 
+typedef struct server_netns_case_s {
+    const char *yaml;
+    int result;
+    const char *netns[2];   /* Of each server. NULL : Current netns */
+} server_netns_case_t;
+
+static const server_netns_case_t pfcp_netns_cases[] = {
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7 }] } }",
+        OGS_OK, { NULL } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7, netns: epc }] } }",
+        OGS_OK, { "epc" } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7, netns: epc }, "
+        "{ address: 127.0.0.8, netns: epc }] } }",
+        OGS_OK, { "epc", "epc" } },
+    /* There is only one socket to send from. */
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7, netns: epc }, "
+        "{ address: 127.0.0.8 }] } }", OGS_ERROR, { NULL } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7 }, "
+        "{ address: '::1', netns: epc }] } }", OGS_ERROR, { NULL } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7, netns: '' }] } }",
+        OGS_ERROR, { NULL } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7, netns: [epc] }] } }",
+        OGS_ERROR, { NULL } },
+    /* Must not fall back to the devices of the current namespace. */
+    { "upf: { pfcp: { server: [{ dev: lo, netns: /nonexistent/ns }] } }",
+        OGS_ERROR, { NULL } },
+    { "upf: { pfcp: { server: [{ address: 127.0.0.7 }], "
+        "client: { smf: [{ address: 127.0.0.4, netns: epc }] } } }",
+        OGS_ERROR, { NULL } },
+};
+
+static const server_netns_case_t gtpu_netns_cases[] = {
+    { "upf: { gtpu: { server: [{ address: 127.0.0.7 }] } }",
+        OGS_OK, { NULL } },
+    /* N3 and N9 have their own sockets. */
+    { "upf: { gtpu: { server: ["
+        "{ address: 127.0.0.7, interface: n3, netns: ran }, "
+        "{ address: 127.0.0.8, interface: n9 }] } }",
+        OGS_OK, { "ran", NULL } },
+    { "upf: { gtpu: { server: [{ address: 127.0.0.7, netns: '' }] } }",
+        OGS_ERROR, { NULL } },
+    { "upf: { gtpu: { server: [{ dev: lo, netns: /nonexistent/ns }] } }",
+        OGS_ERROR, { NULL } },
+};
+
+static void check_server_netns(abts_case *tc,
+        const server_netns_case_t *test, ogs_list_t *list,
+        int (*parse)(const char *local, const char *remote))
+{
+    yaml_parser_t parser;
+    yaml_document_t document;
+    void *saved_document = ogs_config()->document;
+    ogs_socknode_t *node = NULL;
+    int *domain[] = {
+        &__ogs_config_domain, &__ogs_sock_domain,
+        &__ogs_gtp_domain, &__ogs_pfcp_domain
+    };
+    ogs_log_level_e level[OGS_ARRAY_SIZE(domain)];
+    int i, rv;
+
+    rv = yaml_parser_initialize(&parser);
+    ogs_assert(rv);
+    yaml_parser_set_input_string(&parser,
+            (const unsigned char *)test->yaml, strlen(test->yaml));
+    rv = yaml_parser_load(&parser, &document);
+    yaml_parser_delete(&parser);
+    ogs_assert(rv);
+    ogs_config()->document = &document;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(domain); i++) {
+        level[i] = ogs_log_get_domain_level(*domain[i]);
+        if (test->result == OGS_ERROR)
+            ogs_log_set_domain_level(*domain[i], OGS_LOG_FATAL);
+    }
+    rv = parse("upf", "smf");
+    for (i = 0; i < OGS_ARRAY_SIZE(domain); i++)
+        ogs_log_set_domain_level(*domain[i], level[i]);
+
+    ABTS_INT_EQUAL(tc, test->result, rv);
+
+    if (rv == OGS_OK) {
+        i = 0;
+        ogs_list_for_each(list, node) {
+            ogs_assert(i < OGS_ARRAY_SIZE(test->netns));
+            ABTS_STR_EQUAL(tc, test->netns[i] ? test->netns[i] : "",
+                    node->netns ? node->netns : "");
+            i++;
+        }
+        ABTS_TRUE(tc, i > 0);
+    }
+
+    ogs_config()->document = saved_document;
+    yaml_document_delete(&document);
+}
+
+static void test_pfcp_server_netns(abts_case *tc, void *data)
+{
+    check_server_netns(tc, data,
+            &ogs_pfcp_self()->pfcp_list, ogs_pfcp_context_parse_config);
+
+    ogs_socknode_remove_all(&ogs_pfcp_self()->pfcp_list);
+    ogs_socknode_remove_all(&ogs_pfcp_self()->pfcp_list6);
+}
+
+static void test_gtpu_server_netns(abts_case *tc, void *data)
+{
+    ogs_log_level_e gtp_level = ogs_log_get_domain_level(__ogs_gtp_domain);
+
+    ogs_gtp_context_init(OGS_MAX_NUM_OF_GTPU_RESOURCE);
+    ogs_log_set_domain_level(__ogs_gtp_domain, gtp_level);
+
+    check_server_netns(tc, data,
+            &ogs_gtp_self()->gtpu_list, ogs_gtp_context_parse_config);
+
+    ogs_socknode_remove_all(&ogs_gtp_self()->gtpu_list);
+    ogs_gtp_context_final();
+}
+
 typedef struct hairpin_case_s {
     const char *yaml;
     int result;
@@ -341,6 +459,12 @@ abts_suite *test_upf_context(abts_suite *suite)
     abts_run_test(suite, test_find_by_ue_ip_short_packet, NULL);
     abts_run_test(suite, test_sess_add_cause, NULL);
     abts_run_test(suite, test_dev_netns, NULL);
+    for (i = 0; i < OGS_ARRAY_SIZE(pfcp_netns_cases); i++)
+        abts_run_test(suite, test_pfcp_server_netns,
+                (void *)&pfcp_netns_cases[i]);
+    for (i = 0; i < OGS_ARRAY_SIZE(gtpu_netns_cases); i++)
+        abts_run_test(suite, test_gtpu_server_netns,
+                (void *)&gtpu_netns_cases[i]);
     for (i = 0; i < OGS_ARRAY_SIZE(hairpin_cases); i++)
         abts_run_test(suite, test_ue_to_ue_hairpin_config,
                 (void *)&hairpin_cases[i]);

@@ -18,6 +18,7 @@
  */
 
 #include "ogs-pfcp.h"
+#include "ogs-tun.h"
 
 ogs_sock_t *ogs_pfcp_server(ogs_socknode_t *node)
 {
@@ -25,10 +26,12 @@ ogs_sock_t *ogs_pfcp_server(ogs_socknode_t *node)
     ogs_sock_t *pfcp;
     ogs_assert(node);
 
-    pfcp = ogs_udp_server(node->addr, node->option);
+    pfcp = ogs_tun_netns_udp_server(node);
     if (pfcp) {
-        ogs_info("pfcp_server() [%s]:%d",
-                OGS_ADDR(node->addr, buf), OGS_PORT(node->addr));
+        ogs_info("pfcp_server() [%s]:%d%s%s",
+                OGS_ADDR(node->addr, buf), OGS_PORT(node->addr),
+                node->netns ? " netns:" : "",
+                node->netns ? node->netns : "");
 
         node->sock = pfcp;
     }

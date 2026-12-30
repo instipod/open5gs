@@ -18,6 +18,7 @@
  */
 
 #include "ogs-gtp.h"
+#include "ogs-tun.h"
 
 int __ogs_gtp_domain;
 static ogs_gtp_context_t self;
@@ -331,6 +332,7 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 const char *advertise[OGS_MAX_NUM_OF_HOSTNAME];
                                 uint16_t port = self.gtpu_port;
                                 const char *dev = NULL;
+                                const char *netns = NULL;
                                 ogs_sockaddr_t *addr = NULL;
                                 ogs_sockaddr_t *adv_addr = NULL;
                                 ogs_sockaddr_t *adv_addr6 = NULL;
@@ -468,6 +470,16 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                                     "gtpu.server.dev");
                                             return OGS_ERROR;
                                         }
+                                    } else if (!strcmp(server_key, "netns")) {
+                                        netns = ogs_yaml_iter_value(
+                                                &server_iter);
+                                        if (!netns || strlen(netns) == 0 ||
+                                            strlen(netns) >=
+                                                OGS_MAX_FILEPATH_LEN) {
+                                            ogs_error("Invalid "
+                                                    "gtpu.server.netns");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
@@ -586,14 +598,19 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 }
 
                                 if (dev) {
-                                    rv = ogs_socknode_probe(
+                                    rv = ogs_tun_netns_probe(
+                                        netns,
                                         ogs_global_conf()->parameter.no_ipv4 ?
                                         NULL : &list,
                                         ogs_global_conf()->parameter.no_ipv6 ?
                                         NULL : &list6,
                                         dev, port,
                                         is_option ? &option : NULL);
-                                    ogs_assert(rv == OGS_OK);
+                                    if (rv != OGS_OK) {
+                                        ogs_error("Cannot probe GTP-U "
+                                                "device [%s]", dev);
+                                        return OGS_ERROR;
+                                    }
                                 }
 
                                 adv_addr = NULL;
@@ -696,10 +713,14 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                     resource->node6 = node6;
                                 }
 
-                                ogs_list_for_each_safe(&list, next_iter, iter)
+                                ogs_list_for_each_safe(&list, next_iter, iter) {
+                                    ogs_socknode_set_netns(iter, netns);
                                     ogs_list_add(&self.gtpu_list, iter);
-                                ogs_list_for_each_safe(&list6, next_iter, iter)
+                                }
+                                ogs_list_for_each_safe(&list6, next_iter, iter) {
+                                    ogs_socknode_set_netns(iter, netns);
                                     ogs_list_add(&self.gtpu_list, iter);
+                                }
 
                                 ogs_freeaddrinfo(adv_addr);
                                 ogs_freeaddrinfo(adv_addr6);

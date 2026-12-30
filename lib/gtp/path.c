@@ -18,6 +18,7 @@
  */
 
 #include "ogs-gtp.h"
+#include "ogs-tun.h"
 
 ogs_sock_t *ogs_gtp_server(ogs_socknode_t *node)
 {
@@ -25,10 +26,12 @@ ogs_sock_t *ogs_gtp_server(ogs_socknode_t *node)
     ogs_sock_t *gtp;
     ogs_assert(node);
 
-    gtp = ogs_udp_server(node->addr, node->option);
+    gtp = ogs_tun_netns_udp_server(node);
     if (gtp) {
-        ogs_info("gtp_server() [%s]:%d",
-                OGS_ADDR(node->addr, buf), OGS_PORT(node->addr));
+        ogs_info("gtp_server() [%s]:%d%s%s",
+                OGS_ADDR(node->addr, buf), OGS_PORT(node->addr),
+                node->netns ? " netns:" : "",
+                node->netns ? node->netns : "");
 
         node->sock = gtp;
     }

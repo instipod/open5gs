@@ -21,6 +21,7 @@
 #include "core/abts.h"
 
 extern int __ogs_config_domain;
+extern int __ogs_gtp_domain;
 extern int __ogs_pfcp_domain;
 extern int __upf_log_domain;
 
@@ -75,6 +76,7 @@ int main(int argc, const char *const argv[])
     ogs_pkbuf_default_create(&config);
 
     ogs_log_install_domain(&__ogs_config_domain, "config", OGS_LOG_ERROR);
+    ogs_log_install_domain(&__ogs_gtp_domain, "gtp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__upf_log_domain, "upf", OGS_LOG_ERROR);
 

@@ -58,6 +58,14 @@ int ogs_tun_set_ip(char *ifname, ogs_ipsubnet_t *gw,  ogs_ipsubnet_t *sub);
 int ogs_tun_netns_enter(const char *netns, int *saved_fd);
 int ogs_tun_netns_leave(int saved_fd);
 
+/*
+ * ogs_socknode_probe() and ogs_udp_server() in another network namespace.
+ * Without a namespace, they run in the current one.
+ */
+int ogs_tun_netns_probe(const char *netns, ogs_list_t *list, ogs_list_t *list6,
+        const char *dev, uint16_t port, ogs_sockopt_t *option);
+ogs_sock_t *ogs_tun_netns_udp_server(ogs_socknode_t *node);
+
 ogs_pkbuf_t *ogs_tun_read(ogs_socket_t fd, ogs_pkbuf_pool_t *packet_pool);
 int ogs_tun_write(ogs_socket_t fd, ogs_pkbuf_t *pkbuf);
 

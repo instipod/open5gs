@@ -36,6 +36,7 @@ typedef struct ogs_socknode_s {
 
     ogs_sockaddr_t *addr;
     char *dev;
+    char *netns;    /* Network namespace. NULL : Current netns */
 
     ogs_sock_t *sock;
     void (*cleanup)(ogs_sock_t *sock);
@@ -58,6 +59,7 @@ int ogs_socknode_probe(ogs_list_t *list, ogs_list_t *list6,
 int ogs_socknode_fill_scope_id_in_local(ogs_sockaddr_t *sa_list);
 #endif
 
+void ogs_socknode_set_netns(ogs_socknode_t *node, const char *netns);
 void ogs_socknode_set_cleanup(
         ogs_socknode_t *node, void (*cleanup)(ogs_sock_t *));
 

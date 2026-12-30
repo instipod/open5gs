@@ -18,6 +18,7 @@
 libtun_sources = files('''
     ogs-tun.h
 
+    netns.c
     tunio.c
 '''.split())
 

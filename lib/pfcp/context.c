@@ -19,6 +19,7 @@
 
 #include "runtime/ogs-runtime.h"
 #include "ogs-pfcp.h"
+#include "ogs-tun.h"
 
 int __ogs_pfcp_domain;
 static ogs_pfcp_context_t self;
@@ -203,6 +204,32 @@ static int ogs_pfcp_check_subnet_overlapping(void)
     return rv;
 }
 
+/*
+ * All PFCP messages are sent from the first IPv4 or IPv6 socket, so a second
+ * namespace could receive requests but never get a response.
+ */
+static int check_pfcp_server_netns(void)
+{
+    ogs_list_t *lists[] = { &self.pfcp_list, &self.pfcp_list6 };
+    ogs_socknode_t *first = NULL, *node = NULL;
+    int i;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(lists); i++) {
+        ogs_list_for_each(lists[i], node) {
+            if (!first)
+                first = node;
+            if (strcmp(node->netns ? node->netns : "",
+                        first->netns ? first->netns : "") != 0) {
+                ogs_error("All pfcp.server entries must have the same netns "
+                        "in '%s'", ogs_config()->file);
+                return OGS_ERROR;
+            }
+        }
+    }
+
+    return OGS_OK;
+}
+
 static int ogs_pfcp_context_validation(const char *local)
 {
     if (ogs_list_first(&self.pfcp_list) == NULL &&
@@ -210,6 +237,8 @@ static int ogs_pfcp_context_validation(const char *local)
         ogs_error("No %s.pfcp.address: in '%s'", local, ogs_config()->file);
         return OGS_ERROR;
     }
+    if (check_pfcp_server_netns() != OGS_OK)
+        return OGS_ERROR;
     if (ogs_pfcp_check_subnet_overlapping() != OGS_OK)
         return OGS_ERROR;
 
@@ -269,7 +298,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                 const char *advertise[OGS_MAX_NUM_OF_HOSTNAME];
                                 uint16_t port = self.pfcp_port;
                                 const char *dev = NULL;
+                                const char *netns = NULL;
                                 ogs_sockaddr_t *addr = NULL;
+                                ogs_list_t list, list6;
+                                ogs_socknode_t *iter = NULL, *next_iter = NULL;
 
                                 ogs_sockopt_t option;
                                 bool is_option = false;
@@ -402,6 +434,16 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     "pfcp.server.dev");
                                             return OGS_ERROR;
                                         }
+                                    } else if (!strcmp(server_key, "netns")) {
+                                        netns = ogs_yaml_iter_value(
+                                                &server_iter);
+                                        if (!netns || strlen(netns) == 0 ||
+                                            strlen(netns) >=
+                                                OGS_MAX_FILEPATH_LEN) {
+                                            ogs_error("Invalid "
+                                                    "pfcp.server.netns");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
@@ -430,6 +472,9 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                     }
                                 }
 
+                                ogs_list_init(&list);
+                                ogs_list_init(&list6);
+
                                 /* Add each address as a separate socknode */
                                 if (addr) {
                                     ogs_sockaddr_t *current = addr;
@@ -438,7 +483,7 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 AF_INET &&
                                             ogs_global_conf()->
                                                 parameter.no_ipv4 == 0) {
-                                            ogs_socknode_add(&self.pfcp_list,
+                                            ogs_socknode_add(&list,
                                                              AF_INET, current,
                                                              is_option ?
                                                              &option : NULL);
@@ -447,7 +492,7 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 AF_INET6 &&
                                             ogs_global_conf()->
                                                 parameter.no_ipv6 == 0) {
-                                            ogs_socknode_add(&self.pfcp_list6,
+                                            ogs_socknode_add(&list6,
                                                              AF_INET6, current,
                                                              is_option ?
                                                              &option : NULL);
@@ -491,19 +536,28 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                 /* Bind to device if specified */
                                 if (dev) {
-                                    rv = ogs_socknode_probe(
+                                    rv = ogs_tun_netns_probe(netns,
                                             ogs_global_conf()->
                                             parameter.no_ipv4 ?
-                                                NULL : &self.pfcp_list,
+                                                NULL : &list,
                                             ogs_global_conf()->
                                             parameter.no_ipv6 ?
-                                                NULL : &self.pfcp_list6,
+                                                NULL : &list6,
                                             dev, self.pfcp_port,
                                             is_option ? &option : NULL);
                                     if (rv != OGS_OK) {
                                         ogs_error("Cannot probe PFCP device [%s]", dev);
                                         return OGS_ERROR;
                                     }
+                                }
+
+                                ogs_list_for_each_safe(&list, next_iter, iter) {
+                                    ogs_socknode_set_netns(iter, netns);
+                                    ogs_list_add(&self.pfcp_list, iter);
+                                }
+                                ogs_list_for_each_safe(&list6, next_iter, iter) {
+                                    ogs_socknode_set_netns(iter, netns);
+                                    ogs_list_add(&self.pfcp_list6, iter);
                                 }
 
                             } while (ogs_yaml_iter_type(&server_array) ==
@@ -836,6 +890,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 } while (ogs_yaml_iter_type(
                                                         &nr_cell_id_iter) ==
                                                         YAML_SEQUENCE_NODE);
+                                            } else if (!strcmp(remote_key,
+                                                        "netns")) {
+                                                /* Clients use the socket of
+                                                 * pfcp.server */
+                                                ogs_error("pfcp.client.%s.netns "
+                                                        "is not supported. "
+                                                        "Use pfcp.server.netns",
+                                                        remote);
+                                                return OGS_ERROR;
                                             } else
                                                 ogs_warn("unknown key `%s`",
                                                         remote_key);
